@@ -111,6 +111,26 @@ test('Reopen', async () => {
   assert.deepEqual(await col.findOne({_id:'100000000000000000000001'}), {_id:'100000000000000000000001', test: 'test2'})
 })
 
+test('Compact', async () => {
+  const n = await col.countDocuments()
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test3'})
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test4'})
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test5'})
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test6'})
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test7'})
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test8'})
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test10'})
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test11'})
+  await col.updateOne({_id:'100000000000000000000001'}, {test: 'test12'})
+  await col.compactCollection()
+  assert.equal(await col.countDocuments(), n)
+  await db.close()
+
+  db = new MicroDB('microdb://tmp')
+  col = await db.collection('col')
+  assert.equal(await col.countDocuments(), n)
+})
+
 test('Close', async () => {
   await db.close()
 })

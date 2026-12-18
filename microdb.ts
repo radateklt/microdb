@@ -1,6 +1,6 @@
 /**
  * MicroDB
- * @version 1.0.7
+ * @version 1.0.8
  * @package @radatek/microdb
  * @copyright Darius Kisonas 2022
  * @license MIT
@@ -10,6 +10,8 @@ import { promises as fs, createReadStream, createWriteStream, WriteStream } from
 import { randomBytes } from 'crypto'
 import { createInterface as readline } from 'readline'
 import path from 'path'
+
+const nextTick = process.nextTick
 
 interface FieldFilter {[key: string]: any}
 interface QueryOperators {
@@ -340,7 +342,7 @@ export class Cursor {
     const docs = this._iter(this._options)
 
     return new Promise((resolve, reject) => {
-      process.nextTick(() => {
+      nextTick(() => {
         let count = 0
         for (const doc of docs) {
           count++
@@ -526,7 +528,7 @@ export class Collection {
 
   compactCollection (): Promise<void> {
     if (!this.db) return Promise.resolve()
-    return this.db.adapter.action(this, 'compact')
+    return this.db.adapter.action(this, 'compact', {force:true})
   }
 
   drop () {
@@ -903,6 +905,7 @@ export class StorageAdapter {
 
 class CollectionFile {
   public fileName: string
+  private _ready: Promise<void> = Promise.resolve()
   private _stream: WriteStream | undefined
   private _lines: number = 0
   constructor (fileName: string) {
@@ -962,55 +965,64 @@ class CollectionFile {
   async close (): Promise<void> {
     const stream = this._stream
     if (stream) {
+      await this._ready
       this._stream = undefined
       await new Promise((resolve: Function) => stream.end(resolve))
     }
   }
 
   async write (line: string): Promise<void> {
-    return new Promise((resolve: Function) => {
+    this._ready = this._ready.then(() => new Promise((resolve: Function) => {
       this._lines++
       this._stream?.write(line + '\n', () => resolve())
-    }) 
+    }))
+    return this._ready
   }
 
-  async compact (items: Map<string, Document>): Promise<void> {
-    if (this._lines <= items.size * 4)
+  async compact (items: Map<string, Document>, force?:boolean): Promise<void> {
+    if (this._lines <= items.size * 4 && !force)
       return
     await this.close()
-    this._stream = createWriteStream(this.fileName + '.tmp', { flags: 'w' })
+    let done: () => void
+    this._ready = new Promise((resolve) => done = resolve)
     let lines = 0
-    const keys: string[] = []
-    for (const key of items.keys())
-      keys.push(key)
+    try {
+      this._stream = createWriteStream(this.fileName + '.tmp', { flags: 'w' })
+      const keys: string[] = []
+      for (const key of items.keys())
+        keys.push(key)
 
-    await new Promise((resolve: Function, reject: Function) => {
-      const iter = (function* (arr) { yield* arr })(keys),
-      nextWrite = (error?: any) => {
-        if (error) {
-          this._stream?.close(() => {
-            this._stream = undefined
-            reject(error)
-          })
-          return
-        }
-        while (true) {
-          const id = iter.next().value
-          if (!id) {
-            fs.rename(this.fileName + '.tmp', this.fileName)
-              .then(() => resolve())
-              .catch((e: Error) => nextWrite(e))
+      await new Promise((resolve: Function, reject: Function) => {
+        const iter = (function* (arr) { yield* arr })(keys),
+        nextWrite = (error?: any) => {
+          if (error) {
+            this._stream?.close(() => {
+              this._stream = undefined
+              reject(error)
+            })
             return
           }
-          const doc = items.get(id)
-          if (doc) {
-            lines++
-            return this._stream?.write(serialize(doc) + '\n', nextWrite)
+          while (true) {
+            const id = iter.next().value
+            if (!id) {
+              fs.rename(this.fileName + '.tmp', this.fileName)
+                .then(() => resolve())
+                .catch((e: Error) => nextWrite(e))
+              return
+            }
+            const doc = items.get(id)
+            if (doc) {
+              lines++
+              return this._stream?.write(serialize(doc) + '\n', nextWrite)
+            }
           }
         }
-      }
-      nextWrite()
-    })
+        nextWrite()
+      })
+    } catch {
+    }
+    this._lines = lines
+    done!()
   }
 }
 
@@ -1066,7 +1078,7 @@ export class FileAdapter extends StorageAdapter {
     const names: string[] = []
     try {
       const dirs = await fs.readdir(this._dir)
-      dirs.forEach(name => {
+      dirs.forEach((name: string) => {
         name = (name.match(/^(\w[\w_$-]+)\.db$/) || [])[1]
         if (name)
           names.push(name)
@@ -1107,7 +1119,7 @@ export class FileAdapter extends StorageAdapter {
   }
 
   async compact (col: Collection, options?: any): Promise<void> {
-    return this._getFile(col)?.compact((col as any)._items)
+    return this._getFile(col)?.compact((col as any)._items, options?.force)
   }
 
   private async _write (col: Collection, doc: Document | string): Promise<void> {
@@ -1141,7 +1153,7 @@ export class FileAdapter extends StorageAdapter {
 
   private _next (): void {
     if (!this._processing && this._execqueue.length)
-      process.nextTick(this._process.bind(this))
+      nextTick(this._process.bind(this))
   }
 
   private _process (): void {
