@@ -19,7 +19,7 @@
   },
   "scripts": {
     "prepublishOnly": "pnpm build && echo 'call: pnpm run publish' && exit 1",
-    "build": "pnpm --package typescript dlx tsc -d -m nodenext -t es2021 microdb.ts --outDir dist && sed -Ei 's/\\\"use strict\\\";\\n\\n//g' dist/microdb.js && sed -Ei ':a;N;$!ba;s/\\n +private _[^\\n]+//g;s/export \\{\\};//g' dist/microdb.d.ts; cp package.json dist/package.json && sed -Ei ':a;N;$!ba;s|\"main\"[^\\n]+|\"main\": \"microdb.js\",\\n  \"module\": \"microdb.js\",\\n  \"types\": \"microdb.d.ts\",|;s|,\\n  \"scripts\".*$|\\n}|' dist/package.json",
+    "build": "pnpm --package typescript dlx tsc -d --outDir dist && sed -Ei 's/\\\"use strict\\\";\\n\\n//g' dist/microdb.js && sed -Ei ':a;N;$!ba;s/\\n +private _[^\\n]+//g;s/export \\{\\};//g' dist/microdb.d.ts; cp package.json dist/package.json && sed -Ei ':a;N;$!ba;s|\"main\"[^\\n]+|\"main\": \"microdb.js\",\\n  \"module\": \"microdb.js\",\\n  \"types\": \"microdb.d.ts\",|;s|,\\n  \"scripts\".*$|\\n}|' dist/package.json",
     "test": "node test.ts",
     "publish": "pnpm publish dist --access public"
   },
